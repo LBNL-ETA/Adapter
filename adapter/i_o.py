@@ -536,6 +536,15 @@ class IO:
                         file_path, sheet_name=None, skiprows=5, header=0
                     )
 
+                    # drop sheets without any data
+                    for sheet_name in list(dict_of_dfs):
+                        if dict_of_dfs[sheet_name].empty:
+                            log.warning(
+                                f"No data was read from sheet '{sheet_name}' in "
+                                f"{file_path}, so it will be skipped."
+                            )
+                            del dict_of_dfs[sheet_name]
+
             elif file_type == "text":
                 dict_of_dfs = {}
 
