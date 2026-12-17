@@ -532,9 +532,29 @@ class IO:
                 # if no tables were found, try reading
                 # all sheets as individual tables
                 if not dict_of_dfs:
+                    log.info(
+                        "Because no named objects were parsed from the file, will try "
+                        "to read each sheet as its own table with headers at row 6 "
+                        "(i.e. skipping first 5 rows) and data below."
+                    )
                     dict_of_dfs = pd.read_excel(
                         file_path, sheet_name=None, skiprows=5, header=0
                     )
+
+                    # drop sheets without any data
+                    for sheet_name, df in list(dict_of_dfs.items()):
+                        if df.empty:
+                            if len(df.columns) == 0:
+                                found = "no rows or columns"
+                            else:
+                                found = "column labels but no rows"
+                            log.warning(
+                                f"Sheet '{sheet_name}' in {file_path} was dropped: "
+                                f"{found} were read. If you expect a table, make sure "
+                                "the headers are in row 6, with at least one row of "
+                                "data below."
+                            )
+                            del dict_of_dfs[sheet_name]
 
             elif file_type == "text":
                 dict_of_dfs = {}

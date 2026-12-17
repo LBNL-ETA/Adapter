@@ -9,6 +9,7 @@ import re
 import shutil
 import sqlite3
 
+import openpyxl
 import pandas as pd
 import pytest
 from pandas.testing import assert_frame_equal
@@ -619,6 +620,52 @@ class TestLoadOptions:
         assert sorted(tables) == sorted(expected)
         for name, df in expected.items():
             assert_frame_equal(tables[name], df, obj=name)
+
+    @pytest.mark.parametrize("skip_writeout", [False, True])
+    def test_empty_sheets_are_dropped_with_a_warning_each(
+        self, tmp_path, caplog, skip_writeout
+    ):
+        """IO.load() of an Excel file without named tables or ranges drops each sheet
+        that yields no rows, with a warning saying what was read, and keeps the others.
+        """
+        wb = openpyxl.Workbook()
+        wb.remove(wb["Sheet"])
+        wb.create_sheet("blank")
+        # the first 5 rows are skipped, and the 6th holds the column labels
+        header_only = wb.create_sheet("header_only")
+        data = wb.create_sheet("data")
+        for ws in (header_only, data):
+            ws["A6"], ws["B6"] = "a", "b"
+        data["A7"], data["B7"] = 1, 2
+        path = str(tmp_path / "sheets.xlsx")
+        wb.save(path)
+
+        with caplog.at_level(logging.WARNING, logger="adapter.i_o"):
+            tables = IO(path).load(skip_writeout=skip_writeout)["tables_as_dict_of_dfs"]
+
+        assert list(tables) == ["data"]
+        assert_frame_equal(tables["data"], pd.DataFrame({"a": [1], "b": [2]}))
+        assert [m for m in caplog.messages if "was dropped" in m] == [
+            f"Sheet 'blank' in {path} was dropped: no rows or columns were read. "
+            "If you expect a table, make sure the headers are in row 6, with at least "
+            "one row of data below.",
+            f"Sheet 'header_only' in {path} was dropped: column labels but no rows "
+            "were read. If you expect a table, make sure the headers are in row 6, "
+            "with at least one row of data below.",
+        ]
+
+    def test_excel_file_with_only_empty_sheets_loads_no_tables(self, tmp_path, caplog):
+        """IO.load() of a blank Excel file returns no tables and logs a warning, instead
+        of failing to write the empty sheet to the run database.
+        """
+        path = str(tmp_path / "blank.xlsx")
+        openpyxl.Workbook().save(path)
+
+        with caplog.at_level(logging.WARNING, logger="adapter.i_o"):
+            tables = IO(path).load()["tables_as_dict_of_dfs"]
+
+        assert tables == {}
+        assert f"Sheet 'Sheet' in {path} was dropped" in caplog.text
 
     def test_unsupported_file_extension_raises(self):
         """load() raises ValueError naming the file when its extension isn't supported."""
