@@ -626,7 +626,7 @@ class TestLoadOptions:
         self, tmp_path, caplog, skip_writeout
     ):
         """IO.load() of an Excel file without named tables or ranges drops each sheet
-        that yields no rows, with one warning per sheet, and keeps the others.
+        that yields no rows, with a warning saying what was read, and keeps the others.
         """
         wb = openpyxl.Workbook()
         wb.remove(wb["Sheet"])
@@ -645,10 +645,14 @@ class TestLoadOptions:
 
         assert list(tables) == ["data"]
         assert_frame_equal(tables["data"], pd.DataFrame({"a": [1], "b": [2]}))
-        warnings = [m for m in caplog.messages if m.startswith("No data was read")]
-        assert len(warnings) == 2
-        for sheet_name, warning in zip(["blank", "header_only"], warnings, strict=True):
-            assert f"sheet '{sheet_name}' in {path}" in warning
+        assert [m for m in caplog.messages if "was dropped" in m] == [
+            f"Sheet 'blank' in {path} was dropped: no rows or columns were read. "
+            "If you expect a table, make sure the headers are in row 6, with at least "
+            "one row of data below.",
+            f"Sheet 'header_only' in {path} was dropped: column labels but no rows "
+            "were read. If you expect a table, make sure the headers are in row 6, "
+            "with at least one row of data below.",
+        ]
 
     def test_excel_file_with_only_empty_sheets_loads_no_tables(self, tmp_path, caplog):
         """IO.load() of a blank Excel file returns no tables and logs a warning, instead
@@ -661,7 +665,7 @@ class TestLoadOptions:
             tables = IO(path).load()["tables_as_dict_of_dfs"]
 
         assert tables == {}
-        assert f"sheet 'Sheet' in {path}" in caplog.text
+        assert f"Sheet 'Sheet' in {path} was dropped" in caplog.text
 
     def test_unsupported_file_extension_raises(self):
         """load() raises ValueError naming the file when its extension isn't supported."""
